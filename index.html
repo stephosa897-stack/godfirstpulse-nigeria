@@ -4,21 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Godfirstpulse Nigeria — Exam Readiness Tracker</title>
-  <!-- Browser tab logo (favicon) -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial,sans-serif' font-size='32' font-weight='bold'%3EG%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="style.css" />
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: #f1f5f9; color: #0f172a; }
     header { background: linear-gradient(135deg, #0f766e, #115e59); color: #fff; padding: 24px 16px; text-align: center; }
-    header h1 { margin: 0; font-size: 1.8rem; }
-    header p { margin: 6px 0 0; opacity: 0.9; font-size: 0.95rem; }
-    .container { max-width: 900px; margin: 24px auto; padding: 0 16px; }
-    .card { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08); margin-bottom: 20px; }
+    header h1 { margin: 0; font-size: 1.85rem; }
+    header p { margin: 6px 0 0; opacity: 0.92; font-size: 0.95rem; }
+    .container { max-width: 980px; margin: 24px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 12px; padding: 22px; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08); margin-bottom: 20px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 20px; }
+    .stats-row { display: flex; gap: 16px; flex-wrap: wrap; margin: 12px 0 18px; padding: 12px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; align-items: center; }
     input, select { padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem; }
-    button { background: #0f766e; color: #fff; border: none; border-radius: 8px; padding: 10px 16px; font-size: 0.95rem; cursor: pointer; font-weight: 600; }
+    button { background: #0f766e; color: #fff; border: none; border-radius: 8px; padding: 10px 15px; font-size: 0.95rem; cursor: pointer; font-weight: 600; }
     button:hover { background: #115e59; }
     button.secondary { background: #334155; }
+    button.secondary:hover { background: #1e293b; }
     .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
     .tab { background: #e2e8f0; color: #0f172a; }
     .tab.active { background: #0f766e; color: #fff; }
@@ -27,27 +29,49 @@
     .badge-high { color: #b91c1c; font-weight: 700; }
     .badge-med { color: #b45309; font-weight: 700; }
     .badge-low { color: #0f766e; font-weight: 700; }
-    footer { text-align: center; padding: 16px; color: #64748b; font-size: 0.9rem; }
+    .timer-display { font-size: 1.8rem; font-weight: 800; color: #0f766e; margin: 8px 0; }
+    .student-pill { display: inline-block; background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; padding: 6px 12px; border-radius: 999px; font-size: 0.9rem; font-weight: 600; margin: 4px; }
+    footer { text-align: center; padding: 18px; color: #64748b; font-size: 0.9rem; }
+    @media print {
+      header, #user-bar, .tabs, .add-form, .chat-card, .timer-card, .countdown-card, .students-card, button, footer { display: none !important; }
+      body { background: #fff; }
+      .card { box-shadow: none; border: 1px solid #cbd5e1; }
+    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
   <header>
     <h1>Godfirstpulse Nigeria</h1>
-    <p>Smart Exam Readiness &amp; Weak-Topic Analyzer</p>
+    <p>Smart Exam Readiness, Study Timer &amp; Weak-Topic Analyzer</p>
     <p style="font-size: 0.85rem;">Created by Godfirst Ihaza</p>
   </header>
 
   <main class="container">
-    <div id="user-bar" style="display:none; justify-content:space-between; align-items:center; margin-bottom:14px;">
+    <div id="user-bar" style="display:none; justify-content:space-between; align-items:center; margin-bottom:14px; gap:10px; flex-wrap:wrap;">
       <span id="user-email" style="font-weight:600;"></span>
-      <button class="secondary" onclick="signOutUser()">Sign Out</button>
+      <div style="display:flex; gap:8px;">
+        <button class="secondary" onclick="window.print()">Print / Save Plan</button>
+        <button class="secondary" onclick="signOutUser()">Sign Out</button>
+      </div>
     </div>
 
     <section id="auth-card" class="card">
       <h2 style="margin-top:0;">Student Account Access</h2>
-      <p style="color:#475569;">Register with your email and password to create an account and start using Godfirstpulse Nigeria.</p>
+      <p style="color:#475569;">Enter your full name and class (JSS1–SS3) to register a new account, or use your email and password to sign in.</p>
       <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
+        <input id="auth-name" type="text" placeholder="Full Name (e.g. Godfirst Ihaza)" style="flex:1; min-width:200px;" />
+        <select id="auth-class" style="min-width:140px;">
+          <option value="">Select Class</option>
+          <option value="JSS1">JSS1</option>
+          <option value="JSS2">JSS2</option>
+          <option value="JSS3">JSS3</option>
+          <option value="SS1">SS1</option>
+          <option value="SS2">SS2</option>
+          <option value="SS3">SS3</option>
+        </select>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
         <input id="auth-email" type="email" placeholder="Enter your email" style="flex:1; min-width:200px;" />
         <input id="auth-password" type="password" placeholder="Password (min 6 chars)" style="flex:1; min-width:180px;" />
       </div>
@@ -59,6 +83,29 @@
     </section>
 
     <section id="app-content" style="display:none;">
+      <div class="card" style="padding:16px 22px;">
+        <div id="student-dashboard-banner" style="font-size:1.05rem; font-weight:700; color:#0f766e;"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card countdown-card" style="margin-bottom:0;">
+          <h3 style="margin-top:0;">Exam Countdown</h3>
+          <p id="countdown-text" style="font-size:1.1rem; font-weight:700; color:#0f766e; margin:6px 0;"></p>
+          <label style="font-size:0.85rem; color:#475569; display:block; margin-bottom:6px;">Set exam date:</label>
+          <input id="exam-date-input" type="date" onchange="saveExamDate(this.value)" style="width:100%;" />
+        </div>
+
+        <div class="card timer-card" style="margin-bottom:0;">
+          <h3 style="margin-top:0;">25-Min Focus Timer</h3>
+          <div id="timer-display" class="timer-display">25:00</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button onclick="startTimer()">Start</button>
+            <button class="secondary" onclick="pauseTimer()">Pause</button>
+            <button class="secondary" onclick="resetTimer()">Reset</button>
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <div class="tabs">
           <button class="tab active" onclick="switchExam('WAEC')">WAEC</button>
@@ -67,17 +114,24 @@
         </div>
 
         <h2 id="exam-title" style="margin-top:0;">WAEC Readiness Tracker</h2>
-        <div style="display:flex; gap:20px; flex-wrap:wrap; margin-bottom:14px; align-items:center;">
+
+        <div class="stats-row">
           <div><strong>Average Score:</strong> <span id="avg-score">0%</span></div>
           <div id="extra-stat"><strong>Target:</strong> 75%</div>
-          <label>Weekly Hours: <strong id="hours-val">15</strong>
+          <div id="gap-stat"><strong>Gap:</strong> —</div>
+          <label style="display:flex; align-items:center; gap:6px;">
+            <strong>Target %:</strong>
+            <input id="target-input" type="number" min="1" max="100" value="75" onchange="saveTargetScore(this.value)" style="width:75px; padding:6px;" />
+          </label>
+          <label style="display:flex; align-items:center; gap:6px;">
+            <strong>Weekly Hours:</strong> <span id="hours-val">15</span>
             <input id="weekly-hours" type="range" min="5" max="40" value="15" oninput="render()" />
           </label>
         </div>
 
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+        <div class="add-form" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
           <input id="subject" type="text" placeholder="Subject (e.g. Maths)" />
-          <input id="score" type="number" min="0" max="100" placeholder="Score (0-100)" style="width:120px;" />
+          <input id="score" type="number" min="0" max="100" placeholder="Score (0-100)" style="width:125px;" />
           <select id="confidence">
             <option value="1">Confidence: 1/5</option>
             <option value="2">Confidence: 2/5</option>
@@ -105,7 +159,12 @@
         </table>
       </div>
 
-      <div class="card">
+      <div class="card students-card">
+        <h3 style="margin-top:0;">Registered Students (<span id="registered-count">0</span>)</h3>
+        <div id="registered-students-list">Loading registered students...</div>
+      </div>
+
+      <div class="card chat-card">
         <h3 id="chat-title" style="margin-top:0;">WAEC Student Chat</h3>
         <div id="chat-messages" style="height:220px; overflow-y:auto; border:1px solid #e2e8f0; background:#f8fafc; padding:10px; border-radius:8px; margin-bottom:10px;"></div>
         <div style="display:flex; gap:8px;">
@@ -120,6 +179,3 @@
   <script src="script.js"></script>
 </body>
 </html>
-
-
-       

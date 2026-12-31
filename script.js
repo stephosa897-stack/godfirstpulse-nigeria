@@ -5,8 +5,92 @@ const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_
 
 let currentExam = "WAEC";
 let currentUser = null;
+let currentProfile = null;
 let subjects = [];
 let streakCount = 1;
+
+const defaultDates = {
+  WAEC: "2027-05-10",
+  JAMB: "2027-04-20",
+  NECO: "2027-06-15"
+};
+
+function getExamDate(exam) {
+  return localStorage.getItem(`gfp_date_${exam}`) || defaultDates[exam];
+}
+
+function saveExamDate(val) {
+  if (!val) return;
+  localStorage.setItem(`gfp_date_${currentExam}`, val);
+  renderCountdown();
+}
+
+function renderCountdown() {
+  const dateStr = getExamDate(currentExam);
+  const input = document.getElementById("exam-date-input");
+  if (input) input.value = dateStr;
+
+  const target = new Date(`${dateStr}T00:00:00`);
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.ceil((target - todayStart) / 86400000);
+
+  const el = document.getElementById("countdown-text");
+  if (!el) return;
+  if (isNaN(diffDays)) {
+    el.textContent = "Set an exam date";
+  } else if (diffDays > 0) {
+    el.textContent = `${diffDays} day${diffDays === 1 ? "" : "s"} left until ${currentExam}`;
+  } else if (diffDays === 0) {
+    el.textContent = `${currentExam} starts today!`;
+  } else {
+    el.textContent = `${currentExam} date passed (${Math.abs(diffDays)}d ago)`;
+  }
+}
+
+function getTargetScore(exam) {
+  return Number(localStorage.getItem(`gfp_target_${exam}`) || 75);
+}
+
+function saveTargetScore(val) {
+  const num = Math.max(1, Math.min(100, Number(val) || 75));
+  localStorage.setItem(`gfp_target_${currentExam}`, String(num));
+  render();
+}
+
+let timerSeconds = 25 * 60;
+let timerInterval = null;
+
+function updateTimerDisplay() {
+  const mins = String(Math.floor(timerSeconds / 60)).padStart(2, "0");
+  const secs = String(timerSeconds % 60).padStart(2, "0");
+  const el = document.getElementById("timer-display");
+  if (el) el.textContent = `${mins}:${secs}`;
+}
+
+function startTimer() {
+  if (timerInterval) return;
+  timerInterval = setInterval(() => {
+    if (timerSeconds > 0) {
+      timerSeconds--;
+      updateTimerDisplay();
+    } else {
+      pauseTimer();
+      alert("Focus session complete! Great work.");
+    }
+  }, 1000);
+}
+
+function pauseTimer() {
+  clearInterval(timerInterval);
+  timerInterval = null;
+}
+
+function resetTimer() {
+  pauseTimer();
+  timerSeconds = 25 * 60;
+  updateTimerDisplay();
+}
 
 function setAuthMessage(msg, isError = false) {
   const el = document.getElementById("auth-message");
@@ -14,28 +98,123 @@ function setAuthMessage(msg, isError = false) {
   el.style.color = isError ? "#b91c1c" : "#0f766e";
 }
 
+async function ensureProfile(user) {
+  if (!user) {
+    currentProfile = null;
+    return;
+  }
+
+  const pendingName = localStorage.getItem("gfp_pending_name") || "";
+  const pendingClass = localStorage.getItem("gfp_pending_class") || "";
+
+  const { data } = await supabaseClient
+    .from("student_profiles")
+    .select("user_id, full_name, class_level, email")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (data) {
+    if (pendingName && pendingClass) {
+      const { data: updated } = await supabaseClient
+        .from("student_profiles")
+        .update({ full_name: pendingName, class_level: pendingClass })
+        .eq("user_id", user.id)
+        .select("user_id, full_name, class_level, email")
+        .single();
+      localStorage.removeItem("gfp_pending_name");
+      localStorage.removeItem("gfp_pending_class");
+      currentProfile = updated || data;
+    } else {
+      currentProfile = data;
+    }
+  } else {
+    const fallbackName = pendingName || user.email.split("@")[0];
+    const fallbackClass = pendingClass || "SS3";
+    const { data: inserted } = await supabaseClient
+      .from("student_profiles")
+      .insert({
+        user_id: user.id,
+        full_name: fallbackName,
+        class_level: fallbackClass,
+        email: user.email
+      })
+      .select("user_id, full_name, class_level, email")
+      .single();
+    localStorage.removeItem("gfp_pending_name");
+    localStorage.removeItem("gfp_pending_class");
+    currentProfile = inserted || {
+      user_id: user.id,
+      full_name: fallbackName,
+      class_level: fallbackClass,
+      email: user.email
+    };
+  }
+
+  const banner = document.getElementById("student-dashboard-banner");
+  if (banner && currentProfile) {
+    banner.textContent = `Student Dashboard — ${currentProfile.full_name} (${currentProfile.class_level})`;
+  }
+}
+
+async function loadRegisteredStudents() {
+  if (!currentUser) return;
+  const { data, error } = await supabaseClient
+    .from("student_profiles")
+    .select("full_name, class_level")
+    .order("created_at", { ascending: true });
+
+  if (error) return;
+  const listEl = document.getElementById("registered-students-list");
+  const countEl = document.getElementById("registered-count");
+  if (!listEl || !countEl) return;
+
+  const rows = data || [];
+  countEl.textContent = String(rows.length);
+
+  listEl.innerHTML = rows.length
+    ? rows.map(r => `<span class="student-pill">${r.full_name.replace(/</g, "&lt;")} • ${r.class_level.replace(/</g, "&lt;")}</span>`).join("")
+    : `<p style="color:#64748b; margin:0;">No registered students yet.</p>`;
+}
+
 async function registerUser() {
+  const fullName = document.getElementById("auth-name").value.trim();
+  const classLevel = document.getElementById("auth-class").value;
   const email = document.getElementById("auth-email").value.trim();
   const password = document.getElementById("auth-password").value;
   const btn = document.getElementById("register-btn");
 
+  if (!fullName) {
+    setAuthMessage("Please enter your full name.", true);
+    return;
+  }
+  if (!classLevel) {
+    setAuthMessage("Please select your class (JSS1–SS3).", true);
+    return;
+  }
   if (!email || password.length < 6) {
     setAuthMessage("Enter a valid email and a password of at least 6 characters.", true);
     return;
   }
+
+  localStorage.setItem("gfp_pending_name", fullName);
+  localStorage.setItem("gfp_pending_class", classLevel);
 
   btn.disabled = true;
   btn.textContent = "Creating account...";
   setAuthMessage("Contacting server, please wait...");
 
   try {
-    const { data: authData, error } = await supabaseClient.auth.signUp({ email, password });
+    const { data: authData, error } = await supabaseClient.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName, class_level: classLevel } }
+    });
     if (error) {
       setAuthMessage(error.message, true);
     } else if (authData.session) {
-      setAuthMessage("Account created! Loading your study planner...");
+      setAuthMessage("Account created! Loading your personal study planner...");
     } else {
-      setAuthMessage("Registration sent! Check your email inbox to confirm your account, then sign in.");
+      setAuthMessage("Registration sent! Confirm your email, then sign in—your name and class will save automatically.");
     }
   } catch (err) {
     setAuthMessage("Error: " + err.message, true);
@@ -46,9 +225,14 @@ async function registerUser() {
 }
 
 async function loginUser() {
+  const fullName = document.getElementById("auth-name").value.trim();
+  const classLevel = document.getElementById("auth-class").value;
   const email = document.getElementById("auth-email").value.trim();
   const password = document.getElementById("auth-password").value;
   const btn = document.getElementById("login-btn");
+
+  if (fullName) localStorage.setItem("gfp_pending_name", fullName);
+  if (classLevel) localStorage.setItem("gfp_pending_class", classLevel);
 
   btn.disabled = true;
   btn.textContent = "Signing in...";
@@ -150,11 +334,15 @@ async function updateAccessUI(user) {
     appContent.style.display = "block";
     userBar.style.display = "flex";
     userEmail.textContent = `Signed in as ${currentUser.email}`;
+    await ensureProfile(currentUser);
     await syncStreak();
     await loadSubjects();
+    await loadRegisteredStudents();
+    renderCountdown();
     loadMessages();
   } else {
     subjects = [];
+    currentProfile = null;
     streakCount = 0;
     authCard.style.display = "block";
     appContent.style.display = "none";
@@ -169,6 +357,7 @@ supabaseClient.auth.onAuthStateChange((_event, session) => {
 });
 
 async function initAuth() {
+  updateTimerDisplay();
   const { data: { session } } = await supabaseClient.auth.getSession();
   await updateAccessUI(session?.user || null);
 }
@@ -179,6 +368,7 @@ function switchExam(exam) {
   document.querySelectorAll(".tab").forEach(btn => {
     btn.classList.toggle("active", btn.textContent.includes(exam));
   });
+  renderCountdown();
   render();
   loadMessages();
 }
@@ -261,12 +451,19 @@ function render() {
   const weeklyHours = Number(document.getElementById("weekly-hours").value);
   document.getElementById("hours-val").textContent = weeklyHours;
 
+  const targetPct = getTargetScore(currentExam);
+  const targetInput = document.getElementById("target-input");
+  if (targetInput && document.activeElement !== targetInput) {
+    targetInput.value = targetPct;
+  }
+
   tbody.innerHTML = "";
   if (list.length === 0) {
     document.getElementById("avg-score").textContent = "0%";
+    document.getElementById("gap-stat").innerHTML = `<strong>Gap:</strong> +${targetPct}% needed`;
     document.getElementById("extra-stat").innerHTML = currentExam === "JAMB"
       ? `<strong>Projected UTME:</strong> 0 / 400 • <strong>Streak:</strong> ${streakCount}d`
-      : `<strong>Target:</strong> 75% • <strong>Streak:</strong> ${streakCount}d`;
+      : `<strong>Target:</strong> ${targetPct}% • <strong>Streak:</strong> ${streakCount}d`;
     return;
   }
 
@@ -307,12 +504,17 @@ function render() {
   const avg = Math.round(totalScore / list.length);
   document.getElementById("avg-score").textContent = `${avg}%`;
 
+  const diff = targetPct - avg;
+  document.getElementById("gap-stat").innerHTML = diff > 0
+    ? `<strong>Gap:</strong> <span style="color:#b91c1c;">+${diff}% needed</span>`
+    : `<strong>Gap:</strong> <span style="color:#0f766e;">Target met!</span>`;
+
   const extraStat = document.getElementById("extra-stat");
   if (currentExam === "JAMB") {
     const projected = Math.round((avg / 100) * 400);
     extraStat.innerHTML = `<strong>Projected UTME:</strong> ${projected} / 400 • <strong>Streak:</strong> ${streakCount}d`;
   } else {
-    extraStat.innerHTML = `<strong>Target:</strong> 75% • <strong>Streak:</strong> ${streakCount}d`;
+    extraStat.innerHTML = `<strong>Target:</strong> ${targetPct}% • <strong>Streak:</strong> ${streakCount}d`;
   }
 }
 
@@ -367,7 +569,10 @@ async function sendMessage() {
 }
 
 setInterval(() => {
-  if (currentUser) loadMessages();
+  if (currentUser) {
+    loadMessages();
+    loadRegisteredStudents();
+  }
 }, 4000);
 
 initAuth();

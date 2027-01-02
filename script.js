@@ -331,7 +331,7 @@ async function registerUser() {
     return;
   }
   if (!classLevel) {
-    setAuthMessage("Please select your class (JSS1–SS3).", true);
+    setAuthMessage("Please select your class (SS1–SS3).", true);
     return;
   }
   if (!email || password.length < 6) {
@@ -804,7 +804,7 @@ async function loadMessages() {
 
   if (chatTitle) {
     chatTitle.textContent = activeDirectStudent
-      ? `Direct Chat with ${activeDirectStudent.full_name} (${activeDirectStudent.class_level || "Student"})`
+      ? `Direct Chat with ${activeDirectStudent.full_name} (${activeDirectStudent.class_level || "SS3"})`
       : `${currentExam} Student Chat`;
   }
   if (backBtn) {

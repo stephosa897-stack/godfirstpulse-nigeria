@@ -7,12 +7,47 @@ let currentExam = "WAEC";
 let currentUser = null;
 let currentProfile = null;
 let subjects = [];
+let registeredStudents = [];
+let activeDirectStudent = null;
 let streakCount = 1;
 
 const defaultDates = {
   WAEC: "2027-05-10",
   JAMB: "2027-04-20",
   NECO: "2027-06-15"
+};
+
+const examSubjectsMap = {
+  WAEC: ["English Language", "Mathematics", "Civic Education", "Biology", "Chemistry", "Physics", "Government", "Economics", "Literature in English", "Geography"],
+  JAMB: ["Use of English", "Mathematics", "Biology", "Chemistry", "Physics", "Government", "Economics", "Literature in English"],
+  NECO: ["English Language", "Mathematics", "Civic Education", "Biology", "Chemistry", "Physics", "Agricultural Science", "Economics", "Government"]
+};
+
+const examTimetables = {
+  WAEC: [
+    { day: "Monday", subject: "Mathematics", slot: "4:00 PM – 5:30 PM", activity: "Algebra & Geometry past questions" },
+    { day: "Tuesday", subject: "English Language", slot: "4:00 PM – 5:30 PM", activity: "Comprehension, summary & lexis" },
+    { day: "Wednesday", subject: "Biology / Chemistry", slot: "4:00 PM – 5:30 PM", activity: "Diagrams, equations & definitions" },
+    { day: "Thursday", subject: "Physics / Government", slot: "4:00 PM – 5:30 PM", activity: "Formula drills & civic concepts" },
+    { day: "Friday", subject: "Economics / Civic Ed.", slot: "4:00 PM – 5:00 PM", activity: "Weekly notes & weak-topic review" },
+    { day: "Saturday", subject: "Timed Mock", slot: "10:00 AM – 12:00 PM", activity: "Full past-question practice & review" }
+  ],
+  JAMB: [
+    { day: "Monday", subject: "Use of English", slot: "4:00 PM – 5:30 PM", activity: "CBT speed drills & idioms" },
+    { day: "Tuesday", subject: "Mathematics", slot: "4:00 PM – 5:30 PM", activity: "Calculus, trig & word problems" },
+    { day: "Wednesday", subject: "Subject 3 (Science/Arts)", slot: "4:00 PM – 5:30 PM", activity: "40-question timed CBT set" },
+    { day: "Thursday", subject: "Subject 4 (Science/Arts)", slot: "4:00 PM – 5:30 PM", activity: "40-question timed CBT set" },
+    { day: "Friday", subject: "Weak Topics", slot: "4:00 PM – 5:00 PM", activity: "Fix low-confidence topics" },
+    { day: "Saturday", subject: "Full UTME Mock", slot: "9:30 AM – 11:30 AM", activity: "4-subject timed simulation" }
+  ],
+  NECO: [
+    { day: "Monday", subject: "English Language", slot: "4:00 PM – 5:30 PM", activity: "Essay structure & oral/objective drill" },
+    { day: "Tuesday", subject: "Mathematics", slot: "4:00 PM – 5:30 PM", activity: "Mensuration, statistics & equations" },
+    { day: "Wednesday", subject: "Biology / Agric Science", slot: "4:00 PM – 5:30 PM", activity: "Specimens, crop/animal notes" },
+    { day: "Thursday", subject: "Chemistry / Physics", slot: "4:00 PM – 5:30 PM", activity: "Practical principles & calculations" },
+    { day: "Friday", subject: "Civic Ed. / Economics", slot: "4:00 PM – 5:00 PM", activity: "Key terms & summary checklist" },
+    { day: "Saturday", subject: "Past Questions", slot: "10:00 AM – 11:30 AM", activity: "Review mistakes & update scores" }
+  ]
 };
 
 function getExamDate(exam) {
@@ -92,6 +127,74 @@ function resetTimer() {
   updateTimerDisplay();
 }
 
+function renderTimetable() {
+  const titleEl = document.getElementById("timetable-title");
+  const subjectsBox = document.getElementById("offered-subjects-box");
+  const tbody = document.getElementById("timetable-body");
+  if (!titleEl || !subjectsBox || !tbody) return;
+
+  titleEl.textContent = `${currentExam} Subjects & Study Timetable`;
+  const offered = examSubjectsMap[currentExam] || [];
+  subjectsBox.innerHTML = `<div style="margin-bottom:6px;"><strong>Subjects Offered (${currentExam}):</strong></div>` +
+    offered.map(sub => `<span class="subject-tag">${sub}</span>`).join("");
+
+  const rows = examTimetables[currentExam] || [];
+  tbody.innerHTML = rows.map(r => `
+    <tr>
+      <td><strong>${r.day}</strong></td>
+      <td>${r.subject}</td>
+      <td>${r.slot}</td>
+      <td>${r.activity}</td>
+    </tr>
+  `).join("");
+}
+
+function loadClassroomStream() {
+  const input = document.getElementById("classroom-url-input");
+  const frame = document.getElementById("classroom-frame");
+  const status = document.getElementById("classroom-status");
+  if (!input || !frame) return;
+
+  let raw = input.value.trim();
+  if (!raw) return;
+
+  const watchMatch = raw.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]+)/);
+  if (watchMatch) {
+    raw = `https://www.youtube.com/embed/${watchMatch[1]}`;
+    input.value = raw;
+  }
+
+  if (!raw.startsWith("https://")) {
+    if (status) status.textContent = "Please enter a valid https:// embed link.";
+    return;
+  }
+
+  frame.src = raw;
+  localStorage.setItem("gfp_classroom_url", raw);
+  if (status) status.textContent = `Loaded classroom stream: ${raw}`;
+}
+
+function resetClassroomStream() {
+  const input = document.getElementById("classroom-url-input");
+  const frame = document.getElementById("classroom-frame");
+  const status = document.getElementById("classroom-status");
+  const fallback = "https://www.youtube.com/embed/dQw4w9WgXcQ";
+  localStorage.removeItem("gfp_classroom_url");
+  if (input) input.value = "";
+  if (frame) frame.src = fallback;
+  if (status) status.textContent = "Reset to default classroom video.";
+}
+
+function initClassroomStream() {
+  const saved = localStorage.getItem("gfp_classroom_url");
+  const frame = document.getElementById("classroom-frame");
+  const input = document.getElementById("classroom-url-input");
+  if (saved && frame) {
+    frame.src = saved;
+    if (input) input.value = saved;
+  }
+}
+
 function setAuthMessage(msg, isError = false) {
   const el = document.getElementById("auth-message");
   el.textContent = msg;
@@ -156,24 +259,64 @@ async function ensureProfile(user) {
   }
 }
 
-async function loadRegisteredStudents() {
-  if (!currentUser) return;
-  const { data, error } = await supabaseClient
-    .from("student_profiles")
-    .select("full_name, class_level")
-    .order("created_at", { ascending: true });
+function startDirectChat(student) {
+  if (!currentUser || !student) return;
+  if (student.email && student.email === currentUser.email) {
+    clearDirectChat();
+    return;
+  }
+  activeDirectStudent = student;
+  renderRegisteredStudents();
+  loadMessages();
+  const input = document.getElementById("chat-input");
+  if (input) {
+    input.placeholder = `Message ${student.full_name} directly...`;
+    input.focus();
+  }
+  document.getElementById("chat-card")?.scrollIntoView({ behavior: "smooth" });
+}
 
-  if (error) return;
+function clearDirectChat() {
+  activeDirectStudent = null;
+  const input = document.getElementById("chat-input");
+  if (input) input.placeholder = "Share a study tip or question...";
+  renderRegisteredStudents();
+  loadMessages();
+}
+
+function getDirectRoomKey(emailA, emailB) {
+  const pair = [emailA.toLowerCase(), emailB.toLowerCase()].sort();
+  return `DM_${pair[0]}__${pair[1]}`;
+}
+
+function renderRegisteredStudents() {
   const listEl = document.getElementById("registered-students-list");
   const countEl = document.getElementById("registered-count");
   if (!listEl || !countEl) return;
 
-  const rows = data || [];
-  countEl.textContent = String(rows.length);
+  countEl.textContent = String(registeredStudents.length);
 
-  listEl.innerHTML = rows.length
-    ? rows.map(r => `<span class="student-pill">${r.full_name.replace(/</g, "&lt;")} • ${r.class_level.replace(/</g, "&lt;")}</span>`).join("")
+  listEl.innerHTML = registeredStudents.length
+    ? registeredStudents.map(r => {
+        const safeName = (r.full_name || "Student").replace(/</g, "&lt;");
+        const safeClass = (r.class_level || "SS3").replace(/</g, "&lt;");
+        const isActive = activeDirectStudent && activeDirectStudent.email === r.email;
+        const encoded = encodeURIComponent(JSON.stringify(r));
+        return `<button type="button" class="student-pill ${isActive ? "active-chat" : ""}" onclick="startDirectChat(JSON.parse(decodeURIComponent('${encoded}')))">${safeName} • ${safeClass}</button>`;
+      }).join("")
     : `<p style="color:#64748b; margin:0;">No registered students yet.</p>`;
+}
+
+async function loadRegisteredStudents() {
+  if (!currentUser) return;
+  const { data, error } = await supabaseClient
+    .from("student_profiles")
+    .select("full_name, class_level, email")
+    .order("created_at", { ascending: true });
+
+  if (error) return;
+  registeredStudents = data || [];
+  renderRegisteredStudents();
 }
 
 async function registerUser() {
@@ -339,10 +482,14 @@ async function updateAccessUI(user) {
     await loadSubjects();
     await loadRegisteredStudents();
     renderCountdown();
+    renderTimetable();
+    initClassroomStream();
+    renderQuiz();
     loadMessages();
   } else {
     subjects = [];
     currentProfile = null;
+    activeDirectStudent = null;
     streakCount = 0;
     authCard.style.display = "block";
     appContent.style.display = "none";
@@ -358,18 +505,24 @@ supabaseClient.auth.onAuthStateChange((_event, session) => {
 
 async function initAuth() {
   updateTimerDisplay();
+  renderTimetable();
+  initClassroomStream();
+  renderQuiz();
   const { data: { session } } = await supabaseClient.auth.getSession();
   await updateAccessUI(session?.user || null);
 }
 
 function switchExam(exam) {
   currentExam = exam;
+  activeDirectStudent = null;
   document.getElementById("exam-title").textContent = `${exam} Readiness Tracker`;
   document.querySelectorAll(".tab").forEach(btn => {
     btn.classList.toggle("active", btn.textContent.includes(exam));
   });
   renderCountdown();
+  renderTimetable();
   render();
+  renderQuiz();
   loadMessages();
 }
 
@@ -496,7 +649,7 @@ function render() {
         <td><input type="text" value="${safeTopic}" placeholder="e.g. Quadratic eq." onchange="updateWeakTopic(${s.id}, this.value)" style="width: 130px; padding: 4px;"></td>
         <td class="${badgeClass}">${priority}</td>
         <td>${hours} hrs/wk</td>
-        <td><button onclick="removeSubject(${s.id})">Remove</button></td>
+        <td><button type="button" onclick="removeSubject(${s.id})">Remove</button></td>
       </tr>
     `;
   });
@@ -518,21 +671,160 @@ function render() {
   }
 }
 
+const quizBank = [
+  { exam: "JAMB", subject: "Mathematics", question: "Solve for x: 2x + 5 = 17.", options: ["x = 4", "x = 6", "x = 11", "x = 12"], answer: 1 },
+  { exam: "WAEC", subject: "Mathematics", question: "Find the area of a circle with radius 7 cm (use π = 22/7).", options: ["44 cm²", "77 cm²", "154 cm²", "308 cm²"], answer: 2 },
+  { exam: "NECO", subject: "Mathematics", question: "What is 25% of 240?", options: ["40", "48", "60", "80"], answer: 2 },
+  { exam: "JAMB", subject: "Mathematics", question: "If y = 3x² - 2x + 1, find y when x = 2.", options: ["7", "9", "11", "15"], answer: 1 },
+
+  { exam: "WAEC", subject: "English Language", question: "Choose the option nearest in meaning to 'Benevolent':", options: ["Harsh", "Kind-hearted", "Greedy", "Careless"], answer: 1 },
+  { exam: "JAMB", subject: "English Language", question: "Choose the option opposite in meaning to 'Scarcity':", options: ["Shortage", "Abundance", "Rarity", "Lack"], answer: 1 },
+  { exam: "NECO", subject: "English Language", question: "Neither the teacher nor the students ____ present yesterday.", options: ["was", "were", "is", "has"], answer: 1 },
+  { exam: "WAEC", subject: "English Language", question: "The idiomatic expression 'to bite the bullet' means to:", options: ["Endure a painful task bravely", "Shoot a target", "Run away quickly", "Argue loudly"], answer: 0 },
+
+  { exam: "NECO", subject: "Biology", question: "Which organelle is the powerhouse of the cell?", options: ["Ribosome", "Nucleus", "Mitochondrion", "Vacuole"], answer: 2 },
+  { exam: "WAEC", subject: "Biology", question: "Which blood vessels carry blood away from the heart?", options: ["Veins", "Capillaries", "Arteries", "Venules"], answer: 2 },
+  { exam: "JAMB", subject: "Biology", question: "Photosynthesis takes place mainly in the:", options: ["Roots", "Chloroplasts", "Xylem", "Phloem"], answer: 1 },
+  { exam: "WAEC", subject: "Biology", question: "Which part of the human eye controls the amount of light entering it?", options: ["Retina", "Cornea", "Iris", "Optic nerve"], answer: 2 },
+
+  { exam: "JAMB", subject: "Chemistry", question: "What is the chemical symbol for Sodium?", options: ["So", "Sd", "Na", "S"], answer: 2 },
+  { exam: "WAEC", subject: "Chemistry", question: "What is the pH value of pure water at 25°C?", options: ["1", "5", "7", "14"], answer: 2 },
+  { exam: "NECO", subject: "Chemistry", question: "Which gas is most abundant in Earth's atmosphere?", options: ["Oxygen", "Carbon dioxide", "Nitrogen", "Argon"], answer: 2 },
+  { exam: "JAMB", subject: "Chemistry", question: "A solution with pH 2 is strongly:", options: ["Basic", "Neutral", "Acidic", "Amphoteric"], answer: 2 },
+
+  { exam: "WAEC", subject: "Physics", question: "What is the SI unit of force?", options: ["Joule", "Watt", "Newton", "Pascal"], answer: 2 },
+  { exam: "JAMB", subject: "Physics", question: "Speed equals distance divided by:", options: ["Mass", "Time", "Force", "Density"], answer: 1 },
+  { exam: "NECO", subject: "Physics", question: "Which instrument is used to measure electric current?", options: ["Barometer", "Ammeter", "Hygrometer", "Thermometer"], answer: 1 },
+  { exam: "WAEC", subject: "Physics", question: "Light travels fastest in a:", options: ["Glass block", "Water tank", "Vacuum", "Diamond"], answer: 2 },
+
+  { exam: "WAEC", subject: "Government", question: "Which arm of government makes laws?", options: ["Executive", "Judiciary", "Legislature", "Civil Service"], answer: 2 },
+  { exam: "JAMB", subject: "Government", question: "Rule of law means that:", options: ["Leaders are above the law", "Everyone is equal before the law", "Only judges read laws", "Laws never change"], answer: 1 },
+  { exam: "NECO", subject: "Government", question: "Democracy is best defined as government:", options: ["By one ruler", "Of the people, by the people, for the people", "By the military only", "Without elections"], answer: 1 },
+  { exam: "WAEC", subject: "Government", question: "A constitution is primarily a:", options: ["Budget table", "Set of fundamental rules for governing a state", "List of school rules", "Court judgment"], answer: 1 }
+];
+
+let selectedQuizSubject = "All";
+let currentQuizIndex = 0;
+let quizScore = 0;
+let quizAnswered = false;
+
+function getFilteredQuestions() {
+  if (selectedQuizSubject === "All") return quizBank;
+  return quizBank.filter(q => q.subject === selectedQuizSubject);
+}
+
+function changeQuizSubject(subj) {
+  selectedQuizSubject = subj;
+  currentQuizIndex = 0;
+  quizScore = 0;
+  quizAnswered = false;
+  renderQuiz();
+}
+
+function renderQuiz() {
+  const container = document.getElementById("quiz-container");
+  const heading = document.getElementById("quiz-heading");
+  if (!container) return;
+
+  if (heading) {
+    heading.textContent = `${currentExam} Practice Quiz (${selectedQuizSubject})`;
+  }
+
+  const pool = getFilteredQuestions();
+  if (pool.length === 0) {
+    container.innerHTML = `<p>No questions found for this subject.</p>`;
+    return;
+  }
+
+  if (currentQuizIndex >= pool.length) {
+    container.innerHTML = `<p><strong>Quiz Complete!</strong> You scored <strong>${quizScore} / ${pool.length}</strong> in ${selectedQuizSubject}.</p><button type="button" onclick="restartQuiz()">Try Again</button>`;
+    return;
+  }
+
+  const q = pool[currentQuizIndex];
+  const optionsHtml = q.options.map((opt, idx) => `
+    <button type="button" onclick="checkQuizAnswer(${idx})" ${quizAnswered ? "disabled" : ""} style="display:block; width:100%; text-align:left; margin:6px 0; padding:8px 12px;">
+      ${String.fromCharCode(65 + idx)}. ${opt}
+    </button>
+  `).join("");
+
+  container.innerHTML = `
+    <p style="margin:0 0 6px 0;"><strong>${q.exam} • ${q.subject}</strong> (Question ${currentQuizIndex + 1} of ${pool.length})</p>
+    <p style="margin:0 0 10px 0;"><strong>${q.question}</strong></p>
+    <div>${optionsHtml}</div>
+    <div id="quiz-feedback" style="margin-top:8px; font-weight:600;"></div>
+    <button id="next-quiz-btn" type="button" onclick="nextQuizQuestion()" style="display:none; margin-top:8px;">Next Question</button>
+  `;
+}
+
+function checkQuizAnswer(selectedIdx) {
+  if (quizAnswered) return;
+  quizAnswered = true;
+  const pool = getFilteredQuestions();
+  const q = pool[currentQuizIndex];
+  const feedback = document.getElementById("quiz-feedback");
+  const nextBtn = document.getElementById("next-quiz-btn");
+
+  if (selectedIdx === q.answer) {
+    quizScore++;
+    feedback.style.color = "#0f766e";
+    feedback.textContent = `Correct! (${q.options[q.answer]})`;
+  } else {
+    feedback.style.color = "#b91c1c";
+    feedback.textContent = `Not quite. Correct answer: ${q.options[q.answer]}`;
+  }
+  if (nextBtn) nextBtn.style.display = "inline-block";
+}
+
+function nextQuizQuestion() {
+  currentQuizIndex++;
+  quizAnswered = false;
+  renderQuiz();
+}
+
+function restartQuiz() {
+  currentQuizIndex = 0;
+  quizScore = 0;
+  quizAnswered = false;
+  renderQuiz();
+}
+
+function getActiveChatChannel() {
+  if (activeDirectStudent && activeDirectStudent.email && currentUser) {
+    return getDirectRoomKey(currentUser.email, activeDirectStudent.email);
+  }
+  return currentExam;
+}
+
 async function loadMessages() {
   if (!currentUser) return;
   const chatTitle = document.getElementById("chat-title");
-  if (chatTitle) chatTitle.textContent = `${currentExam} Student Chat`;
+  const backBtn = document.getElementById("back-to-room-btn");
+  const channel = getActiveChatChannel();
+
+  if (chatTitle) {
+    chatTitle.textContent = activeDirectStudent
+      ? `Direct Chat with ${activeDirectStudent.full_name} (${activeDirectStudent.class_level || "Student"})`
+      : `${currentExam} Student Chat`;
+  }
+  if (backBtn) {
+    backBtn.style.display = activeDirectStudent ? "inline-block" : "none";
+  }
 
   const { data, error } = await supabaseClient
     .from("chat_messages")
     .select("sender_email, message, created_at")
-    .eq("exam", currentExam)
+    .eq("exam", channel)
     .order("created_at", { ascending: true })
     .limit(50);
 
   if (error) return;
   const box = document.getElementById("chat-messages");
   if (!box) return;
+
+  const emptyText = activeDirectStudent
+    ? `No direct messages with ${activeDirectStudent.full_name} yet. Say hello!`
+    : `No messages in ${currentExam} yet. Start the conversation!`;
 
   box.innerHTML = data.length
     ? data.map(m => `
@@ -541,7 +833,7 @@ async function loadMessages() {
           <span>${m.message.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span>
         </div>
       `).join("")
-    : `<p style="color:#64748b; margin:0;">No messages in ${currentExam} yet. Start the conversation!</p>`;
+    : `<p style="color:#64748b; margin:0;">${emptyText}</p>`;
 
   box.scrollTop = box.scrollHeight;
 }
@@ -552,10 +844,12 @@ async function sendMessage() {
   const text = input.value.trim();
   if (!text) return;
 
+  const channel = getActiveChatChannel();
+
   const { error } = await supabaseClient.from("chat_messages").insert({
     user_id: currentUser.id,
     sender_email: currentUser.email,
-    exam: currentExam,
+    exam: channel,
     message: text
   });
 
